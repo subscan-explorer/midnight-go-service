@@ -96,7 +96,21 @@ func NewNetworkConfigByID(networkID string) (*NetworkConfig, error) {
 	if !ok {
 		return nil, fmt.Errorf("unsupported networkid: %s", networkID)
 	}
-	prefix := "MIDNIGHT_" + strings.ToUpper(strings.ReplaceAll(string(id), "-", "_")) + "_"
+	network := strings.ToUpper(strings.ReplaceAll(string(id), "-", "_"))
+	// RPC and GraphQL are independent Demeter ports. Explicit endpoints below
+	// still win, so callers can migrate one service at a time.
+	if id == Preprod || id == MainNet {
+		host := "midnight-" + string(id)
+		if strings.TrimSpace(os.Getenv("DEMETER_"+network+"_RPC_KEY")) != "" {
+			endpoints.node = "https://" + host + ".midnight-rpc-m1.dmtr.host/"
+		}
+		if strings.TrimSpace(os.Getenv("DEMETER_"+network+"_GRAPHQL_KEY")) != "" {
+			path := host + ".midnight-graphql-m1.dmtr.host/api/v4/graphql"
+			endpoints.indexer = "https://" + path
+			endpoints.indexerWS = "wss://" + path + "/ws"
+		}
+	}
+	prefix := "MIDNIGHT_" + network + "_"
 	configuredID := NetworkID(strings.ToLower(utils.GetEnv("NETWORK_ID", string(Preview))))
 	resolve := func(key, fallback string) string {
 		if value := strings.TrimSpace(os.Getenv(prefix + key)); value != "" {

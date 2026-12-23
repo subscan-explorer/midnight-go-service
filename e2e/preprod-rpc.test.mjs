@@ -180,14 +180,13 @@ for (const transport of ['http', 'ws']) {
 
 }
 
-// Opt-in read-only acceptance uses the default Blockfrost RPC with a Preprod
-// project ID, or an existing custom-node override. Credentials stay in the env.
+// Opt-in read-only acceptance uses Blockfrost, Demeter or a custom RPC. Credentials stay in the env.
 test('Preprod configured RPC acceptance through the real helper', {
   skip: process.env.MIDNIGHT_PREPROD_LIVE !== '1', timeout: 90000,
 }, async t => {
   const endpoint = process.env.MIDNIGHT_PREPROD_RPC_NODE?.trim();
-  assert.ok(endpoint || process.env.MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID?.trim(),
-    'MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID is required for live acceptance unless a custom RPC override is supplied');
+  assert.ok(endpoint || process.env.DEMETER_PREPROD_RPC_KEY?.trim() || process.env.MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID?.trim(),
+    'Configure a Preprod RPC override, Demeter key or Blockfrost project ID for live acceptance');
   const helper = await startService(t, endpoint);
   const contract = 'b2254962147c9cc2e5b9fbcf39f8a4e0d1f149b7801a651df2e41dda1e4410d9';
   for (const [hash, counter, operations] of [
@@ -206,7 +205,7 @@ test('Preprod configured RPC acceptance through the real helper', {
     block_hash: '0xe4ba0610dc717e9e08eca52330bf7465695249d5379b75eb58d8207d5465c7fc' });
   assert.equal(old.status, 200);
   const state = await old.json();
-  assert.deepEqual(state.maintenanceAuthority.committee, ['e7f20aae35bc7d766173de928ea7fdf00f30a61df4642dcb83de7d2532ff1685']);
+  assert.deepEqual(state.maintenanceAuthority.committee, [{ tag: 'legacy', value: 'e7f20aae35bc7d766173de928ea7fdf00f30a61df4642dcb83de7d2532ff1685' }]);
   const keys = Object.fromEntries(state.operations.map(o => [o.operation,
     createHash('md5').update(Buffer.from(o.verifierKey, 'hex')).digest('hex')]));
   assert.deepEqual(keys, {
@@ -220,8 +219,15 @@ test('Preprod configured RPC acceptance through the real helper', {
   assert.equal((await deployed.json()).operations.length, 4);
   const beforeDeploy = await helper.read({ contract_addr: 'a28909dccf5e67984e93195c2bce8f6207f2f0625d7343f7f7d64398389e9267', network_id: 'preprod',
     block_hash: '0x5c1bc1ab6ba3be85fa01c900e172459b8f7d8f956a55db04ef1fb3872f37489a' });
-  assert.equal(beforeDeploy.status, 404);
-  await beforeDeploy.text();
+  // An empty snapshot is a 404. Both hosted nodes can instead return a
+  // JSON-RPC error (-32602), which must stay distinct from a confirmed absence.
+  if (beforeDeploy.status === 502) {
+    assert.match(await beforeDeploy.text(), /Contract state provider could not supply a valid snapshot/);
+    assert.match(helper.logs(), /rpc_call_failed/);
+  } else {
+    assert.equal(beforeDeploy.status, 404);
+    await beforeDeploy.text();
+  }
   const latest = await helper.read({ contract_addr: contract, network_id: 'preprod' });
   assert.equal(latest.status, 200);
   assert.ok((await latest.json()).maintenanceAuthority.counter >= 1);

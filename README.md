@@ -46,6 +46,7 @@ Environment variables
 - NETWORK_ID: default request network, default `preview`
 - INDEXER_RPC / INDEXER_WS / RPC_NODE: endpoint overrides for `NETWORK_ID`
 - MIDNIGHT_MAINNET_INDEXER_RPC / MIDNIGHT_MAINNET_INDEXER_WS / MIDNIGHT_MAINNET_RPC_NODE: Mainnet overrides preserved when each HTTP request selects Mainnet. The same prefix convention applies to Preview and Preprod.
+- `DEMETER_PREPROD_RPC_KEY` / `DEMETER_MAINNET_RPC_KEY` select Demeter for native contract snapshots. The matching `DEMETER_PREPROD_GRAPHQL_KEY` / `DEMETER_MAINNET_GRAPHQL_KEY` independently selects the GraphQL port for explorer queries. Explicit endpoint overrides take priority. See [Demeter configuration](docs/preprod-rpc.md#demeter).
 - BLOCKFROST_PROJECT_ID: existing Midnight Mainnet project token setting, required for default Mainnet endpoints. `MIDNIGHT_MAINNET_BLOCKFROST_PROJECT_ID` can override it. This legacy key is never used for Preprod.
 - MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID: Midnight Preprod project token, required for its default Blockfrost RPC. Endpoint URLs are built in; no additional endpoint configuration is needed. Preprod state reads use RPC rather than the Indexer. See [Preprod RPC configuration and acceptance](docs/preprod-rpc.md).
 - Inject project IDs from secrets. The service URL-encodes `project_id` only for Blockfrost hosts of the selected network. Existing custom endpoint overrides remain supported and receive no Blockfrost token.
@@ -197,7 +198,7 @@ go build -o e2e/.midnight-server ./cmd
 node --test e2e/http-cancellation.test.mjs e2e/preprod-rpc.test.mjs
 ```
 
-The opt-in configured-RPC acceptance is documented in [Preprod RPC](docs/preprod-rpc.md). It requires a real Preprod project ID for Blockfrost; custom-node acceptance does not establish Blockfrost historical-state coverage. Preview contract reads and authenticated Mainnet provider access remain separate deployment gates.
+The opt-in configured-RPC acceptance is documented in [Preprod RPC](docs/preprod-rpc.md). Use the credentials of the provider being evaluated. Results apply only to that provider. Preview contract reads and authenticated Mainnet provider access remain separate deployment gates.
 
 Compare the previous TypeScript reader with the fixed entry point using identical serialized runtime state and a local GraphQL server:
 

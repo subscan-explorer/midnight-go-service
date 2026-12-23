@@ -88,6 +88,26 @@ export function decodeState(raw) {
   }
 }
 
+// Custom endpoints must never receive a Demeter key, even on redirect.
+function demeterHeaders(endpoint, port) {
+  const network = process.env.MIDNIGHT_NETWORK_ID;
+  if (network !== 'mainnet' && network !== 'preprod') return {};
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:' && url.protocol !== 'wss:') return {};
+  if (url.host !== `midnight-${network}.midnight-${port}-m1.dmtr.host`) return {};
+  const key = process.env[`DEMETER_${network.toUpperCase()}_${port.toUpperCase()}_KEY`]?.trim();
+  return key ? { 'dmtr-api-key': key } : {};
+}
+
+export function jsonPost(endpoint, port) {
+  const auth = demeterHeaders(endpoint, port);
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...auth },
+    redirect: auth['dmtr-api-key'] ? 'error' : 'follow',
+  };
+}
+
 function rpcResult(response, id) {
   if (!response || Array.isArray(response) || response.jsonrpc !== '2.0'
     || response.id !== id || Object.hasOwn(response, 'error') === Object.hasOwn(response, 'result')) {
@@ -105,7 +125,7 @@ function rpcResult(response, id) {
 async function websocketRPC(endpoint, signal, limit) {
   const { default: WebSocket } = await import('ws');
   signal.throwIfAborted();
-  const socket = new WebSocket(endpoint, { maxPayload: limit, perMessageDeflate: false });
+  const socket = new WebSocket(endpoint, { headers: demeterHeaders(endpoint, 'rpc'), maxPayload: limit, perMessageDeflate: false });
   let pending, failure, nextID = 0;
   let resolveOpen, rejectOpen;
   const opened = new Promise((resolve, reject) => { resolveOpen = resolve; rejectOpen = reject; });
@@ -167,11 +187,12 @@ async function websocketRPC(endpoint, signal, limit) {
 }
 
 async function httpRPC(endpoint, method, params, id, signal, limit, fetchImpl, retryDelay) {
+  const options = jsonPost(endpoint, 'rpc');
   for (let attempt = 0; attempt < 5; attempt++) {
     let response;
     try {
       response = await fetchImpl(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        ...options, signal,
         body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
       });
     } catch {

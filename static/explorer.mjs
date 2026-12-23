@@ -1,18 +1,35 @@
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { boundedJSON, compiledLedger, decodeState, readContractSnapshot, stateResult, stringifyState } from './state.mjs';
+import { jsonPost, boundedJSON, compiledLedger, decodeState, readContractSnapshot, stateResult, stringifyState } from './state.mjs';
 import { circuitArguments, readCompilerInfo } from './public-arguments.mjs';
 import { contractRuntime } from './runtime-loader.mjs';
 import { checkMerkleInclusion, merkleRoots } from './merkle.mjs';
+
+// Preparation only queries public state. The SDK factory cannot set HTTP
+// headers, so use its exported provider with a query-only Apollo client for Demeter.
+async function preparationProvider() {
+  const sdk = await import('@midnight-ntwrk/midnight-js-indexer-public-data-provider-v5');
+  const { INDEXER_RPC: queryURL, INDEXER_WS: subscriptionURL } = process.env;
+  const { headers, redirect } = jsonPost(queryURL, 'graphql');
+  if (!headers['dmtr-api-key']) return sdk.indexerPublicDataProvider({ queryURL, subscriptionURL });
+
+  const { ApolloClient, HttpLink, InMemoryCache } = await import('@apollo/client/core');
+  const client = new ApolloClient({
+    cache: new InMemoryCache(),
+    link: new HttpLink({ uri: queryURL, headers, fetchOptions: { redirect } }),
+  });
+  return new sdk.IndexerPublicDataProvider({
+    client, connectionCount: () => 0, dispose: async () => client.stop(),
+  }, sdk.DEFAULT_POLL_INTERVAL);
+}
 
 // This subprocess receives public arguments only. It has no wallet secret,
 // private-state provider or usable witness implementations.
 export async function preparePublicCall(request, directory) {
   const expiresAt = Date.now() + 240000;
-  const [{ createUnprovenCallTx, verifyContractState }, { NodeZkConfigProvider }, { indexerPublicDataProvider }, { CompiledContract }] = await Promise.all([
+  const [{ createUnprovenCallTx, verifyContractState }, { NodeZkConfigProvider }, { CompiledContract }] = await Promise.all([
     import('@midnight-ntwrk/midnight-js-contracts-v5'),
     import('@midnight-ntwrk/midnight-js-node-zk-config-provider-v5'),
-    import('@midnight-ntwrk/midnight-js-indexer-public-data-provider-v5'),
     import('@midnight-ntwrk/midnight-js-protocol/v9/compact-js'),
   ]);
   const info = await readCompilerInfo(directory);
@@ -24,7 +41,7 @@ export async function preparePublicCall(request, directory) {
   const witnesses = Object.fromEntries((info.witnesses ?? []).map(w => [w.name, () => { witnessRequired = true; throw new Error('private_witness_required'); }]));
   const compiledContract = CompiledContract.make('explorer', module.Contract).pipe(CompiledContract.withWitnesses(witnesses), CompiledContract.withCompiledFileAssets(directory));
   const zkConfigProvider = new NodeZkConfigProvider(directory);
-  const publicDataProvider = indexerPublicDataProvider({ queryURL: process.env.INDEXER_RPC, subscriptionURL: process.env.INDEXER_WS });
+  const publicDataProvider = await preparationProvider();
   try {
     const address = request.contract.replace(/^0x/, '');
     const snapshot = await publicDataProvider.queryContractState(address);
@@ -53,7 +70,7 @@ export async function preparePublicCall(request, directory) {
 
 async function actionState(address, hash) {
   const response = await fetch(process.env.INDEXER_RPC, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    ...jsonPost(process.env.INDEXER_RPC, 'graphql'),
     signal: AbortSignal.timeout(Number(process.env.MIDNIGHT_STATE_TIMEOUT_MS) || 45000),
     body: JSON.stringify({ query: `query ExplorerAction($address: HexEncoded!, $offset: ContractActionOffset!) {
       contractAction(address: $address, offset: $offset) { state transaction { hash } }

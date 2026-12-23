@@ -271,3 +271,21 @@ test('Mainnet reads Ledger 8 and Ledger 9 snapshots without consulting the Index
  assert.ok(stateResult(await readContractState(address, '', provider)).operations.length > 0);
  assert.deepEqual(requests.map(r => r.method), ['midnight_contractState', 'chain_getFinalizedHead', 'midnight_contractState']);
 });
+
+test('Demeter RPC key stays on the selected network and never follows redirects', async t => {
+  const host = 'midnight-preprod.midnight-rpc-m1.dmtr.host';
+  providerEnv(t, { DEMETER_PREPROD_RPC_KEY: 'test-rpc', DEMETER_PREPROD_GRAPHQL_KEY: 'test-graphql' });
+  for (const url of [`https://${host}/`, `https://${host}.example/`, `http://${host}/`,
+    'https://midnight-mainnet.midnight-rpc-m1.dmtr.host/', 'https://midnight-preprod.midnight-graphql-m1.dmtr.host/']) {
+    process.env.RPC_NODE = url;
+    let sent;
+    const provider = stateProvider({ fetchImpl: async (endpoint, options) => {
+      sent = options;
+      return reply(JSON.parse(options.body), stateFixture(1n));
+    } });
+    await readContractState(address, historical, provider);
+    const trusted = url === `https://${host}/`;
+    assert.equal(sent.headers['dmtr-api-key'], trusted ? 'test-rpc' : undefined);
+    if (trusted) assert.equal(sent.redirect, 'error');
+  }
+});
