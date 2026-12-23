@@ -1,17 +1,39 @@
 # Preprod contract state through Node RPC
 
-Preprod reads contract public state, maintenance authority and verifier keys
-through native Node RPC, using Blockfrost by default. It does not contact the
-Indexer. Preview and Mainnet retain their existing state providers.
+Preprod and Mainnet read contract state, maintenance authority and verifier keys
+through native Node RPC. Explorer operations such as transaction proofs and
+transaction-specific snapshots also use the GraphQL Indexer.
 
-## Configuration
+## Demeter
+
+Inject the [Demeter port keys](https://demeter.run/docs/midnight) through secrets.
+Each key selects one service on one network.
+
+| Network | Native snapshots | Explorer GraphQL queries |
+| --- | --- | --- |
+| Preprod | `DEMETER_PREPROD_RPC_KEY` | `DEMETER_PREPROD_GRAPHQL_KEY` |
+| Mainnet | `DEMETER_MAINNET_RPC_KEY` | `DEMETER_MAINNET_GRAPHQL_KEY` |
+
+Set only the RPC key for snapshot reads. Configure both keys for the full explorer.
+A GraphQL key alone leaves the existing RPC configuration in effect. The helper
+uses HTTPS by default. For Preprod WebSocket RPC set
+`MIDNIGHT_PREPROD_RPC_NODE=wss://midnight-preprod.midnight-rpc-m1.dmtr.host/`.
+The helper sends `dmtr-api-key` only to the corresponding secure Demeter host.
+Authenticated HTTP requests reject redirects. Call preparation uses HTTP queries
+and opens no GraphQL subscription.
+
+Explicit endpoint overrides take priority over the built-in Demeter endpoints.
+Removing a key restores the previous default for that port when no override is
+present. Ensure the previous provider credentials are available before rollback.
+
+## Blockfrost and custom endpoints
 
 Configure project IDs for the networks served by the helper. Default provider
 URLs are built in; no additional endpoint variable is required.
 
 | Network | Project ID environment variable | State provider |
 | --- | --- | --- |
-| Mainnet | `BLOCKFROST_PROJECT_ID` (existing setting) | Blockfrost Mainnet Indexer |
+| Mainnet | `BLOCKFROST_PROJECT_ID` (existing setting) | Blockfrost Mainnet Node RPC |
 | Preprod | `MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID` | Blockfrost Preprod Node RPC |
 | Preview | None | Existing public Preview Indexer |
 
@@ -32,7 +54,7 @@ Existing custom-node overrides remain supported: `MIDNIGHT_PREPROD_RPC_NODE`, or
 `RPC_NODE` when `NETWORK_ID=preprod`. HTTP, HTTPS, WebSocket and secure WebSocket
 are supported. Pass one authenticated URL rather than a scanner endpoint list.
 A custom provider receives no Blockfrost project ID and does not require one.
-Preprod Indexer settings are unused and do not need to be valid.
+Native snapshots do not require Indexer settings.
 
 ## Existing HTTP contract
 
@@ -55,11 +77,10 @@ verifier bytes and the verified contract's compiled ledger reader are preserved.
 The snapshot is the state at the end of the requested block; it does not expose
 intermediate states between events in one block.
 
-Empty snapshots produce the existing HTTP 500 state-read error. RPC errors,
-missing blocks, invalid responses, decode failures, response limits and deadlines
-also fail rather than returning an empty successful projection. Some node
-versions return an empty string for an absent contract; this is recognized as
-missing state. No fallback to the Indexer or latest state is attempted.
+An empty snapshot returns HTTP 404. A node can also reject a request before
+deployment with a JSON-RPC error. The helper returns 502 for that error because
+it cannot confirm absence. Failed historical reads never fall back to latest.
+Deadlines return 504.
 
 ## Resource and diagnostic limits
 
@@ -94,9 +115,9 @@ Configuration and process tests cover legacy Mainnet credentials, network-specif
 project IDs, query encoding, missing credentials, and passing Preprod's default
 authenticated Blockfrost RPC to the reader without writing credentials to disk.
 
-To run read-only Blockfrost acceptance, inject a Midnight Preprod project ID as
-`MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID` through a trusted environment source,
-leave custom RPC overrides unset, then run:
+For read-only acceptance, inject `DEMETER_PREPROD_RPC_KEY` for Demeter or
+`MIDNIGHT_PREPROD_BLOCKFROST_PROJECT_ID` for Blockfrost. Leave custom RPC
+overrides unset and run the following command after building the helper.
 
 ```bash
 MIDNIGHT_PREPROD_LIVE=1 node --test --test-name-pattern='configured RPC acceptance' e2e/preprod-rpc.test.mjs
@@ -118,9 +139,6 @@ gate against Blockfrost after provisioning the Preprod project ID.
 - Use the native `midnight_contractState` RPC rather than manually encoding
   runtime-API arguments and unwrapping SCALE results; retain the existing SDK and
   compiled ledger decoders.
-- Limit the provider change to Preprod, whose current and historical RPC behavior
-  was verified against the existing node. Use built-in Blockfrost endpoints and
-  separate project IDs on shared helpers, retaining the legacy Mainnet key.
 - Historical reads require retained runtime and ledger state. Successful sampled
   heights do not establish full archive completeness or production throughput.
 - Local tests and read-only acceptance do not deploy the helper or establish that

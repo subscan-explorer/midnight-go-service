@@ -167,6 +167,24 @@ test('real Compact artifacts build a ledger 9 call and check native Merkle paths
   assert.equal(changes.scope, 'transaction'); assert.equal(changes.changes.find(c => c.field === 'counter').after, 1n);
   await assert.rejects(explore({ ...request, verified: true, operation: 'changes', transaction_hash: '0x' + 'ef'.repeat(32) }, dir), /transaction_snapshot_unavailable/);
   assert.ok(requests.some(q => q.variables?.offset?.transactionOffset?.hash === txHash));
+  await t.test('Demeter authenticates SDK calls during preparation', async sub => {
+    const local = process.env.INDEXER_RPC;
+    const endpoint = demeterIndexer(sub);
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    sub.mock.method(globalThis, 'fetch', (url, options) => {
+      calls.push({ url, options });
+      return originalFetch(local, options);
+    });
+    const prepared = await preparePublicCall(request, dir);
+    assert.equal(prepared.predicted_public_state.counter, 42n);
+    assert.ok(calls.length > 0);
+    for (const { url, options } of calls) {
+      assert.equal(url, endpoint);
+      assert.equal(new Headers(options.headers).get('dmtr-api-key'), 'test-indexer');
+      assert.equal(options.redirect, 'error');
+    }
+  });
   const infoPath = join(dir, 'compiler/contract-info.json');
   await writeFile(infoPath, JSON.stringify({ ...info, 'runtime-version': '0.16.0' }));
   const requestCount = requests.length;
@@ -269,4 +287,35 @@ test('historical Ledger 8 call-free receipts are resolved offline and pinned to 
   assert.deepEqual(await indexContractEvents(request), {hash, source: 'local', events: []});
   await assert.rejects(indexContractEvents({...request, transaction_hash: '0x' + 'ff'.repeat(32)}), /transaction_snapshot_unavailable/);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+function demeterIndexer(t) {
+  const endpoint = 'https://midnight-mainnet.midnight-graphql-m1.dmtr.host/api/v4/graphql';
+  const env = { MIDNIGHT_NETWORK_ID: 'mainnet', INDEXER_RPC: endpoint,
+    DEMETER_MAINNET_RPC_KEY: 'test-rpc', DEMETER_MAINNET_GRAPHQL_KEY: 'test-indexer' };
+  for (const [key, value] of Object.entries(env)) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old; });
+  }
+  return endpoint;
+}
+
+test('Demeter proof and snapshot queries use the GraphQL key independently of RPC', async t => {
+  const endpoint = demeterIndexer(t);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, options });
+    return new Response(null, { status: 401 });
+  });
+  const hash = 'ab'.repeat(32);
+  await assert.rejects(transactionProof(hash), /transaction_snapshot_unavailable/);
+  await assert.rejects(explore({ operation: 'changes', contract: hash, transaction_hash: hash }, '.'), /indexer_unavailable/);
+  await assert.rejects(explore({ operation: 'contract_events', contract: '0x' + hash }, '.'), /transaction_snapshot_unavailable/);
+  assert.equal(requests.length, 3);
+  for (const { url, options } of requests) {
+    assert.equal(url, endpoint);
+    assert.equal(options.headers['dmtr-api-key'], 'test-indexer');
+    assert.equal(options.redirect, 'error');
+  }
 });

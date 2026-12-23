@@ -181,6 +181,8 @@ func clearNetworkEnv(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	for _, network := range []string{"MAINNET", "PREPROD", "PREVIEW"} {
+		t.Setenv("DEMETER_"+network+"_RPC_KEY", "")
+		t.Setenv("DEMETER_"+network+"_GRAPHQL_KEY", "")
 		for _, key := range []string{"INDEXER_RPC", "INDEXER_WS", "RPC_NODE", "BLOCKFROST_PROJECT_ID"} {
 			t.Setenv("MIDNIGHT_"+network+"_"+key, "")
 		}
@@ -214,4 +216,31 @@ func TestExplorerAuthenticatesOnlySelectedIndexer(t *testing.T) {
 	conf, err := WithExplorerIndexer(native, false)
 	require.NoError(t, err)
 	require.Equal(t, "https://custom.example/graphql", conf.GetIndexer())
+}
+
+func TestDemeterNetworkAndPortSelection(t *testing.T) {
+	clearNetworkEnv(t)
+	t.Setenv("NETWORK_ID", "preview")
+	t.Setenv("BLOCKFROST_PROJECT_ID", "mainnet-only")
+	t.Setenv("DEMETER_PREPROD_RPC_KEY", "preprod-rpc")
+	pre, err := NewNetworkConfigByID("preprod")
+	require.NoError(t, err)
+	require.Equal(t, "https://midnight-preprod.midnight-rpc-m1.dmtr.host/", pre.Node)
+	require.Equal(t, defaultNetworkEndpoints[Preprod].indexer, pre.Indexer)
+
+	t.Setenv("DEMETER_MAINNET_GRAPHQL_KEY", "mainnet-graphql")
+	main, err := NewNetworkConfigByID("mainnet")
+	require.NoError(t, err)
+	require.Contains(t, main.Node, "blockfrost.io")
+	indexer, err := WithExplorerIndexer(main, true)
+	require.NoError(t, err)
+	require.Equal(t, main.Indexer, indexer.GetIndexer())
+	require.Equal(t, main.IndexerWS, indexer.GetIndexerWS())
+	require.Equal(t, "https://midnight-mainnet.midnight-graphql-m1.dmtr.host/api/v4/graphql", main.Indexer)
+	require.Equal(t, "wss://midnight-mainnet.midnight-graphql-m1.dmtr.host/api/v4/graphql/ws", main.IndexerWS)
+
+	t.Setenv("MIDNIGHT_PREPROD_RPC_NODE", "https://private.example/")
+	pre, err = NewNetworkConfigByID("preprod")
+	require.NoError(t, err)
+	require.Equal(t, "https://private.example/", pre.Node)
 }

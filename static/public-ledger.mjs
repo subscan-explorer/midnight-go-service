@@ -1,11 +1,11 @@
-import { boundedJSON } from './state.mjs';
+import { boundedJSON, jsonPost } from './state.mjs';
 
 const logFields = 'id __typename contractAddress raw transaction { hash } ... on MiscContractEvent { name payload }';
 const pageSize = 20;
 
 async function query(operation, variables) {
   const response = await fetch(process.env.INDEXER_RPC, {
-    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+    ...jsonPost(process.env.INDEXER_RPC, 'graphql'), redirect: 'error',
     signal: AbortSignal.timeout(Number(process.env.MIDNIGHT_STATE_TIMEOUT_MS) || 45000),
     body: JSON.stringify({ query: operation, variables }),
   });

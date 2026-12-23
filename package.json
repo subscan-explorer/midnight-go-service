@@ -18,6 +18,7 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
+    "@apollo/client": "^4.2.12",
     "@midnight-ntwrk/compact-runtime": "0.16.0",
     "@midnight-ntwrk/compact-runtime-0.14": "npm:@midnight-ntwrk/compact-runtime@0.14.0",
     "@midnight-ntwrk/compact-runtime-0.15": "npm:@midnight-ntwrk/compact-runtime@0.15.0",
@@ -36,6 +37,8 @@
     "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
     "@midnight-ntwrk/midnight-js-types": "4.1.1",
     "@midnight-ntwrk/midnight-js-utils": "4.1.1",
+    "graphql": "^16.14.0",
+    "rxjs": "^7.8.2",
     "ws": "^8.19.0"
   },
   "scripts": {
